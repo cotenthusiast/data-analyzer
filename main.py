@@ -34,7 +34,7 @@ def main():
     _print_with_dots("Cleaning dataset", repeat=6, delay=0.5)
     df = clean_dataset(df)
     print("Dataset is ready for analysis.")
-    time.sleep(1) 
+    time.sleep(0.5) 
     while True:
         time.sleep(0.5)
         print("\nSelect analysis type:")

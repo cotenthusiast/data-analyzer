@@ -15,7 +15,7 @@ def read_csv(path):
         pd.errors.EmptyDataError: If the CSV file is empty.
         pd.errors.ParserError: If the CSV file cannot be parsed.
     """
-    return pd.read_csv(path)
+    return pd.read_csv(path,dtype=str)
 
 def input_csv_path():
     """

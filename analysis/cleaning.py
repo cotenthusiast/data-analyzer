@@ -1,4 +1,5 @@
 import pandas as pd
+import numpy as np
 
 def clean_dataset(df):
     """
@@ -18,11 +19,13 @@ def clean_dataset(df):
     Returns:
         pandas.DataFrame: The cleaned and processed DataFrame.
     """
+    
     df = normalize_columns(df)
     inferred_types = inspect_schema(df) 
     df = enforce_types(df, inferred_types)
-    df = handle_missing(df)
     df = normalize_values(df)
+    df = handle_missing(df)
+
     # validate_constraints(df) (optional, depending on implementation)
     return df
 
@@ -46,30 +49,42 @@ def normalize_columns(df):
 
 def inspect_schema(df):
     """
-    Inspects the schema of a DataFrame and infers corrected data types for each column 
-    without modifying the original data.
+    Infers semantic intent of columns without mutating data.
 
-    For each column:
-    - If more than 95% of values can be converted to numeric, the inferred type will be numeric.
-    - Otherwise, the inferred type remains as the original type.
-
-    Returns:
-        dict: Mapping of column names to inferred data types.
+    Priority order:
+    1. Identifier columns → string
+    2. Existing numeric columns → keep numeric
+    3. Mostly-numeric string columns → numeric
+    4. Everything else → keep as string
     """
+
     inferred_types = {}
+
+    identifier_keywords = ("phone", "mobile", "tel", "zip", "postcode", "id")
+
     for col in df.columns:
-        if pd.api.types.is_numeric_dtype(df[col]):
-            inferred_types[col] = "keep"
+        col_name = col.lower()
+
+        # 1. IDENTIFIERS OVERRIDE EVERYTHING
+        if any(k in col_name for k in identifier_keywords):
+            inferred_types[col] = "string"
             continue
 
+        # 2. ALREADY NUMERIC → KEEP
+        if pd.api.types.is_numeric_dtype(df[col]):
+            inferred_types[col] = "numeric"
+            continue
+
+        # 3. TRY NUMERIC CONVERSION HEURISTIC
         temp = pd.to_numeric(df[col], errors="coerce")
         success_ratio = temp.notna().sum() / len(temp)
+
         if success_ratio > 0.95:
             inferred_types[col] = "numeric"
         else:
-            inferred_types[col] = "keep"
-    return inferred_types
+            inferred_types[col] = "string"
 
+    return inferred_types
 
 def enforce_types(df, inferred_types):
     """
@@ -117,17 +132,38 @@ def handle_missing(df):
     
 def normalize_values(df):
     """
-    Normalizes string values in the DataFrame for consistency.
+    Normalize and canonicalize values.
 
-    Operations:
-    - Strip leading and trailing whitespace.
-    - Convert to lowercase.
-
-    Applies only to string-like columns and preserves NaN values.
+    - Trim/lowercase string-like and category columns.
+    - Map common boolean-like tokens to canonical "true"/"false".
+    - Convert numeric 0/1 columns that are clearly categorical to canonical strings.
+    - Normalize actual boolean dtypes (including pandas nullable boolean).
+    - Preserve NaNs.
     """
-    string_cols = df.select_dtypes(include=["object", "string"]).columns
-    for col in string_cols:
-        df[col] = df[col].str.strip().str.lower()
+    _map = {
+        "yes": "true", "y": "true", "true": "true", "1": "true", "t": "true",
+        "no": "false", "n": "false", "false": "false", "0": "false", "f": "false",
+    }
+
+    # string-like and category columns
+    string_cols = df.select_dtypes(include=["object", "string", "category"]).columns
+    for c in string_cols:
+        s = df[c].astype(str).str.strip().str.lower()
+        s = s.replace({"nan": pd.NA, "none": pd.NA})
+        s = s.replace(_map)
+        df[c] = s.where(~s.isna(), pd.NA)
+
+    # explicit boolean dtype normalization (covers numpy bool_ and pandas nullable boolean)
+    bool_cols = [c for c in df.columns if pd.api.types.is_bool_dtype(df[c])]
+    for c in bool_cols:
+        df[c] = df[c].map({True: "true", False: "false"})
+
+    # numeric 0/1 -> true/false for columns that are purely 0/1
+    for c in df.select_dtypes(include=[np.number]).columns:
+        uniq = set(pd.Series(df[c].dropna().unique()).tolist())
+        if uniq and uniq.issubset({0, 1}):
+            df[c] = df[c].map({1: "true", 0: "false"})
+
     return df
 
 def validate_constraints(df):

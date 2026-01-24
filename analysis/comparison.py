@@ -36,10 +36,21 @@ def comparison_input(df):
     '''
     print("Available columns:")
     print(df.columns.tolist())
+
     category_col = input("Category column: ").strip().lower()
     conditionA = input("Condition A: ").strip().lower()
-    conditionB = input("Condition B: ").strip().lower
-    numeric_cols = df.select_dtypes(include='number').columns.tolist()
+    conditionB = input("Condition B: ").strip().lower()
+
+    conditionA = "true" if conditionA in ("true", "1", "yes") else "false" if conditionA in ("false", "0", "no") else conditionA
+    conditionB = "true" if conditionB in ("true", "1", "yes") else "false" if conditionB in ("false", "0", "no") else conditionB
+
+    identifier_keywords = ("phone", "mobile", "tel", "zip", "postcode", "id", "code", "identifier", "uuid", "guid", "email", "name", "age", "date", "time", "status", "flag", "boolean")
+
+    numeric_cols = [
+        col for col in df.select_dtypes(include=[np.number]).columns
+        if not any(k in col for k in identifier_keywords)
+    ]
+
     agg = input("Aggregation (mean, median, sum): ").lower().strip()
     return category_col, numeric_cols, conditionA, conditionB, agg
 
@@ -67,7 +78,6 @@ def comparison_validator(df, category_col, numeric_cols, conditionA, conditionB,
     for col in numeric_cols:
         if col not in df.columns:
             raise ValueError(f"Numeric column '{col}' not found in dataframe")
-
     
 def comparison_interface(df):
     '''
@@ -79,18 +89,19 @@ def comparison_interface(df):
         try:
             category_col, numeric_cols, conditionA, conditionB, agg = comparison_input(df)
             comparison_validator(df, category_col, numeric_cols, conditionA, conditionB, agg)
-
-            # Convert to bool if the column is boolean
-            if df[category_col].dtype == bool:
-                conditionA = _str_to_bool(conditionA)
-                conditionB = _str_to_bool(conditionB)
-
             results = comparison_engine(df, category_col, numeric_cols, conditionA, conditionB, agg)
             group_A, group_B, abs_diff, rel_diff = results
             break
         except Exception as e:
             print(f"Error: {e}")
+    print("metric | A_mean | B_mean | diff | diff_%")
     for col in numeric_cols:
-        rd = rel_diff[col]
-        rd_str = f"{rd:.1f}%" if pd.notna(rd) else "NaN"
-        print(f"{col}: {group_A[col]} | {group_B[col]} | {abs_diff[col]} | {rd_str}")
+        a = group_A[col]
+        b = group_B[col]
+        diff = abs_diff[col]
+        pct = rel_diff[col]
+        a_str = f"{a:.2f}"
+        b_str = f"{b:.2f}"
+        diff_str = f"{diff:.2f}"
+        pct_str = f"{pct:.1f}%" if pd.notna(pct) else "NaN"
+        print(f"{col}: {a_str} | {b_str} | {diff_str} | {pct_str}")
